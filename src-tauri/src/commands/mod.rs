@@ -1145,3 +1145,262 @@ pub async fn get_git_commit_file_diff(
     .await
     .map_err(|e| AppError::GitError(e.to_string()))?
 }
+
+#[tauri::command]
+pub async fn update_repository_alias(
+    state: State<'_, AppState>,
+    id: String,
+    alias: Option<String>,
+) -> Result<Repository, AppError> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || db.update_repository_alias(&id, alias.as_deref()))
+        .await
+        .map_err(|e| AppError::InvalidPath(e.to_string()))?
+}
+
+fn resolve_repo_target_path(
+    repo_path: &str,
+    relative_file_path: Option<&str>,
+) -> Result<PathBuf, AppError> {
+    let root = crate::security::canonicalize_existing_dir(repo_path)?;
+    let Some(rel) = relative_file_path.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(root);
+    };
+
+    let candidate = root.join(rel);
+    let canonical_target = std::fs::canonicalize(&candidate)
+        .map_err(|e| AppError::InvalidPath(format!("Target file does not exist: {e}")))?;
+
+    if !canonical_target.starts_with(&root) {
+        return Err(AppError::InvalidPath(
+            "Target file must stay inside the repository directory".to_string(),
+        ));
+    }
+    Ok(canonical_target)
+}
+
+fn find_cli_binary(bin_name: &str) -> Option<PathBuf> {
+    let direct = PathBuf::from(bin_name);
+    if direct.is_absolute() && direct.exists() {
+        return Some(direct);
+    }
+
+    let extra_dirs = [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/Applications/Visual Studio Code.app/Contents/Resources/app/bin",
+        "/Applications/Cursor.app/Contents/Resources/app/bin",
+    ];
+    for dir in extra_dirs {
+        let candidate = PathBuf::from(dir).join(bin_name);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(bin_name);
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn open_repository_in_terminal(
+    state: State<'_, AppState>,
+    repository_id: String,
+) -> Result<(), AppError> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        let repo = db.get_repository(&repository_id)?;
+        let settings = db.get_settings()?;
+        let target = resolve_repo_target_path(&repo.path, None)?;
+
+        #[cfg(target_os = "macos")]
+        {
+            let app_name = match settings.default_terminal.as_str() {
+                "iterm2" => "iTerm",
+                "warp" => "Warp",
+                "ghostty" => "Ghostty",
+                _ => "Terminal",
+            };
+            let status = std::process::Command::new("open")
+                .arg("-a")
+                .arg(app_name)
+                .arg(&target)
+                .status()
+                .map_err(|e| AppError::InvalidPath(format!("Failed to launch {app_name}: {e}")))?;
+            if !status.success() {
+                return Err(AppError::InvalidPath(format!(
+                    "Could not open {app_name} at {}",
+                    target.display()
+                )));
+            }
+            return Ok(());
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("cmd")
+                .args(["/C", "start", ""])
+                .current_dir(&target)
+                .spawn()
+                .map_err(|e| AppError::InvalidPath(format!("Failed to launch terminal: {e}")))?;
+            return Ok(());
+        }
+
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            for (cmd, args) in [
+                ("x-terminal-emulator", vec![]),
+                ("gnome-terminal", vec!["--working-directory"]),
+                ("konsole", vec!["--workdir"]),
+            ] {
+                if let Some(bin) = find_cli_binary(cmd) {
+                    let mut c = std::process::Command::new(bin);
+                    for a in args {
+                        c.arg(a);
+                    }
+                    c.arg(&target);
+                    if c.spawn().is_ok() {
+                        return Ok(());
+                    }
+                }
+            }
+            Err(AppError::InvalidPath(
+                "No supported terminal emulator found".to_string(),
+            ))
+        }
+    })
+    .await
+    .map_err(|e| AppError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn open_repository_in_editor(
+    state: State<'_, AppState>,
+    repository_id: String,
+    relative_file_path: Option<String>,
+) -> Result<(), AppError> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        let repo = db.get_repository(&repository_id)?;
+        let settings = db.get_settings()?;
+        let target = resolve_repo_target_path(&repo.path, relative_file_path.as_deref())?;
+
+        if settings.default_editor == "custom" {
+            let custom = settings.custom_editor_command.trim();
+            if custom.is_empty() {
+                return Err(AppError::InvalidPath(
+                    "Custom editor command is empty. Configure it in Settings.".to_string(),
+                ));
+            }
+            let mut parts = custom.split_whitespace();
+            let cmd = parts.next().unwrap();
+            let bin = find_cli_binary(cmd).unwrap_or_else(|| PathBuf::from(cmd));
+            let mut command = std::process::Command::new(bin);
+            for arg in parts {
+                command.arg(arg);
+            }
+            command
+                .arg(&target)
+                .spawn()
+                .map_err(|e| AppError::InvalidPath(format!("Failed to launch '{custom}': {e}")))?;
+            return Ok(());
+        }
+
+        let (cli_bin, mac_app) = match settings.default_editor.as_str() {
+            "cursor" => ("cursor", "Cursor"),
+            "zed" => ("zed", "Zed"),
+            "sublime" => ("subl", "Sublime Text"),
+            "windsurf" => ("windsurf", "Windsurf"),
+            _ => ("code", "Visual Studio Code"),
+        };
+
+        if let Some(bin) = find_cli_binary(cli_bin) {
+            if std::process::Command::new(bin).arg(&target).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let status = std::process::Command::new("open")
+                .arg("-a")
+                .arg(mac_app)
+                .arg(&target)
+                .status()
+                .map_err(|e| AppError::InvalidPath(format!("Failed to launch {mac_app}: {e}")))?;
+            if !status.success() {
+                return Err(AppError::InvalidPath(format!(
+                    "Could not open {mac_app}. Ensure it is installed or set a custom command in Settings."
+                )));
+            }
+            return Ok(());
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            Err(AppError::InvalidPath(format!(
+                "Could not find '{cli_bin}' in PATH. Install the CLI or set a custom editor command in Settings."
+            )))
+        }
+    })
+    .await
+    .map_err(|e| AppError::InvalidPath(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn reveal_repository_in_file_manager(
+    state: State<'_, AppState>,
+    repository_id: String,
+) -> Result<(), AppError> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        let repo = db.get_repository(&repository_id)?;
+        let target = resolve_repo_target_path(&repo.path, None)?;
+
+        #[cfg(target_os = "macos")]
+        let cmd = "open";
+        #[cfg(target_os = "windows")]
+        let cmd = "explorer";
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let cmd = "xdg-open";
+
+        std::process::Command::new(cmd)
+            .arg(&target)
+            .spawn()
+            .map_err(|e| AppError::InvalidPath(format!("Failed to reveal folder: {e}")))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::InvalidPath(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_repo_target_path_and_blocks_traversal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file_path = dir.path().join("README.md");
+        std::fs::write(&file_path, "hello").expect("write file");
+
+        let root = resolve_repo_target_path(dir.path().to_str().unwrap(), None).unwrap();
+        assert!(root.is_dir());
+
+        let resolved_file =
+            resolve_repo_target_path(dir.path().to_str().unwrap(), Some("README.md")).unwrap();
+        assert_eq!(resolved_file.file_name().unwrap(), "README.md");
+
+        let err = resolve_repo_target_path(dir.path().to_str().unwrap(), Some("../etc/passwd"))
+            .unwrap_err();
+        assert!(err.to_string().contains("Invalid path"));
+    }
+}

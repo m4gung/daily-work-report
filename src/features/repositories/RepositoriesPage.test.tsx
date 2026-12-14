@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { RepositoriesPage } from "./RepositoriesPage";
 import type { Repository } from "@/types/repository";
@@ -70,5 +70,42 @@ describe("RepositoriesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "enabled" }));
     expect(screen.getByText("alpha-api")).toBeInTheDocument();
     expect(screen.queryByText("legacy-web")).not.toBeInTheDocument();
+  });
+
+  it("edits repository alias and opens terminal/editor from context menu", async () => {
+    const onUpdateAlias = vi.fn().mockResolvedValue(undefined);
+    const onOpenTerminal = vi.fn().mockResolvedValue(undefined);
+    const onOpenEditor = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <RepositoriesPage
+        repositories={sampleRepos}
+        isLoading={false}
+        onRegisterRepo={vi.fn()}
+        onDiscoverRepos={vi.fn()}
+        onRefreshRepo={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onUpdateAlias={onUpdateAlias}
+        onOpenTerminal={onOpenTerminal}
+        onOpenEditor={onOpenEditor}
+        onRemoveRepo={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit alias for alpha-api" }));
+    const input = screen.getByLabelText("Alias for alpha-api");
+    fireEvent.change(input, { target: { value: "Alpha Service" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save alias" }));
+    await waitFor(() => {
+      expect(onUpdateAlias).toHaveBeenCalledWith("1", "Alpha Service");
+    });
+
+    fireEvent.contextMenu(screen.getByText("/Users/dev/alpha-api"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in Terminal" }));
+    expect(onOpenTerminal).toHaveBeenCalledWith("1");
+
+    fireEvent.contextMenu(screen.getByText("alpha-api"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in Editor" }));
+    expect(onOpenEditor).toHaveBeenCalledWith("1");
   });
 });

@@ -85,6 +85,16 @@ impl Database {
             )?;
         }
 
+        let has_alias_col: bool = {
+            let mut stmt = conn.prepare("PRAGMA table_info(repositories)")?;
+            let names = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            let found = names.flatten().any(|col| col == "alias");
+            found
+        };
+        if !has_alias_col {
+            conn.execute("ALTER TABLE repositories ADD COLUMN alias TEXT", [])?;
+        }
+
         let now = Utc::now().to_rfc3339();
         let system_templates = [
             (
@@ -228,11 +238,11 @@ impl Database {
     pub fn list_repositories(&self) -> Result<Vec<Repository>, AppError> {
         let conn = self.conn.lock().expect("database mutex poisoned");
         let mut stmt = conn.prepare(
-            "SELECT id, name, path, current_branch, is_detached_head, is_worktree,
+            "SELECT id, name, alias, path, current_branch, is_detached_head, is_worktree,
                     remote_count, last_commit_hash, last_commit_message, last_commit_date,
                     health_status, status_message, is_enabled, last_scanned_at, created_at, updated_at
              FROM repositories
-             ORDER BY name COLLATE NOCASE ASC",
+             ORDER BY COALESCE(NULLIF(TRIM(alias), ''), name) COLLATE NOCASE ASC",
         )?;
 
         let rows = stmt.query_map([], Self::map_repository_row)?;
@@ -241,6 +251,27 @@ impl Database {
             repos.push(row?);
         }
         Ok(repos)
+    }
+
+    pub fn update_repository_alias(
+        &self,
+        id: &str,
+        alias: Option<&str>,
+    ) -> Result<Repository, AppError> {
+        let conn = self.conn.lock().expect("database mutex poisoned");
+        let now = Utc::now().to_rfc3339();
+        let normalized_alias = alias.map(str::trim).filter(|s| !s.is_empty());
+
+        let affected = conn.execute(
+            "UPDATE repositories SET alias = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, normalized_alias, now],
+        )?;
+
+        if affected == 0 {
+            return Err(AppError::NotFound(id.to_string()));
+        }
+
+        Self::get_repository_conn(&conn, id)
     }
 
     pub fn get_repository(&self, id: &str) -> Result<Repository, AppError> {
@@ -1495,6 +1526,10 @@ impl Database {
             theme: get_val("theme", "system")?,
             git_date_mode: get_val("git_date_mode", "author")?,
             default_report_language: get_val("default_report_language", "id")?,
+            default_editor: get_val("default_editor", "vscode")?,
+            custom_editor_command: get_val("custom_editor_command", "")?,
+            default_terminal: get_val("default_terminal", "system")?,
+            accent_theme: get_val("accent_theme", "terracotta")?,
         })
     }
 
@@ -1509,6 +1544,13 @@ impl Database {
                 "default_report_language",
                 settings.default_report_language.as_str(),
             ),
+            ("default_editor", settings.default_editor.as_str()),
+            (
+                "custom_editor_command",
+                settings.custom_editor_command.as_str(),
+            ),
+            ("default_terminal", settings.default_terminal.as_str()),
+            ("accent_theme", settings.accent_theme.as_str()),
         ];
 
         for (key, value) in pairs {
@@ -1541,7 +1583,7 @@ impl Database {
 
     fn get_repository_conn(conn: &Connection, id: &str) -> Result<Repository, AppError> {
         conn.query_row(
-            "SELECT id, name, path, current_branch, is_detached_head, is_worktree,
+            "SELECT id, name, alias, path, current_branch, is_detached_head, is_worktree,
                     remote_count, last_commit_hash, last_commit_message, last_commit_date,
                     health_status, status_message, is_enabled, last_scanned_at, created_at, updated_at
              FROM repositories
@@ -1557,20 +1599,21 @@ impl Database {
         Ok(Repository {
             id: row.get(0)?,
             name: row.get(1)?,
-            path: row.get(2)?,
-            current_branch: row.get(3)?,
-            is_detached_head: row.get::<_, i32>(4)? != 0,
-            is_worktree: row.get::<_, i32>(5)? != 0,
-            remote_count: row.get(6)?,
-            last_commit_hash: row.get(7)?,
-            last_commit_message: row.get(8)?,
-            last_commit_date: row.get(9)?,
-            health_status: row.get(10)?,
-            status_message: row.get(11)?,
-            is_enabled: row.get::<_, i32>(12)? != 0,
-            last_scanned_at: row.get(13)?,
-            created_at: row.get(14)?,
-            updated_at: row.get(15)?,
+            alias: row.get(2)?,
+            path: row.get(3)?,
+            current_branch: row.get(4)?,
+            is_detached_head: row.get::<_, i32>(5)? != 0,
+            is_worktree: row.get::<_, i32>(6)? != 0,
+            remote_count: row.get(7)?,
+            last_commit_hash: row.get(8)?,
+            last_commit_message: row.get(9)?,
+            last_commit_date: row.get(10)?,
+            health_status: row.get(11)?,
+            status_message: row.get(12)?,
+            is_enabled: row.get::<_, i32>(13)? != 0,
+            last_scanned_at: row.get(14)?,
+            created_at: row.get(15)?,
+            updated_at: row.get(16)?,
         })
     }
 }

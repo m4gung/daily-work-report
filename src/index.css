@@ -43,6 +43,30 @@
     --input: 220 9% 22%;
     --ring: 16 70% 56%;
   }
+
+  :root[data-accent="cobalt"] {
+    --primary: 217 72% 48%;
+    --primary-foreground: 0 0% 99%;
+    --ring: 217 72% 48%;
+  }
+
+  .dark[data-accent="cobalt"] {
+    --primary: 213 85% 60%;
+    --primary-foreground: 220 15% 10%;
+    --ring: 213 85% 60%;
+  }
+
+  :root[data-accent="forest"] {
+    --primary: 152 46% 36%;
+    --primary-foreground: 40 33% 98%;
+    --ring: 152 46% 36%;
+  }
+
+  .dark[data-accent="forest"] {
+    --primary: 152 52% 48%;
+    --primary-foreground: 160 15% 8%;
+    --ring: 152 52% 48%;
+  }
 }
 
 @layer base {

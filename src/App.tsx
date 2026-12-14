@@ -39,8 +39,12 @@ function DevReportWorkspace() {
     setActiveSection,
     activeReportId,
     setActiveReportId,
+    selectedWorkspaceRepoId,
+    setSelectedWorkspaceRepoId,
     theme,
     setTheme,
+    accentTheme,
+    setAccentTheme,
   } = useAppStore();
 
   const [commitFilter, setCommitFilter] = useState<CommitQueryFilter>({
@@ -121,17 +125,31 @@ function DevReportWorkspace() {
 
   useEffect(() => {
     const root = document.documentElement;
-    const isDark =
-      theme === "dark" ||
-      (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    root.classList.toggle("dark", isDark);
-  }, [theme]);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const isDark = theme === "dark" || (theme === "system" && media.matches);
+      root.classList.toggle("dark", isDark);
+      if (accentTheme && accentTheme !== "terracotta") {
+        root.dataset.accent = accentTheme;
+      } else {
+        delete root.dataset.accent;
+      }
+    };
+    apply();
+    if (theme === "system") {
+      media.addEventListener("change", apply);
+      return () => media.removeEventListener("change", apply);
+    }
+  }, [theme, accentTheme]);
 
   useEffect(() => {
     if (settingsQuery.data?.theme) {
       setTheme(settingsQuery.data.theme);
     }
-  }, [settingsQuery.data?.theme, setTheme]);
+    if (settingsQuery.data?.accentTheme) {
+      setAccentTheme(settingsQuery.data.accentTheme);
+    }
+  }, [settingsQuery.data?.theme, settingsQuery.data?.accentTheme, setTheme, setAccentTheme]);
 
   const invalidateAllWorkspaceQueries = async () => {
     await Promise.all([
@@ -183,6 +201,12 @@ function DevReportWorkspace() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       tauriApi.toggleRepositoryEnabled(id, enabled),
+    onSuccess: invalidateAllWorkspaceQueries,
+  });
+
+  const updateAliasMutation = useMutation({
+    mutationFn: ({ id, alias }: { id: string; alias: string | null }) =>
+      tauriApi.updateRepositoryAlias(id, alias),
     onSuccess: invalidateAllWorkspaceQueries,
   });
 
@@ -278,7 +302,17 @@ function DevReportWorkspace() {
   });
 
   return (
-    <AppShell gitStatus={gitStatusQuery.data}>
+    <AppShell
+      gitStatus={gitStatusQuery.data}
+      onThemeChange={(nextTheme) => {
+        if (settingsQuery.data) {
+          void saveSettingsMutation.mutateAsync({
+            ...settingsQuery.data,
+            theme: nextTheme,
+          });
+        }
+      }}
+    >
       {activeSection === "dashboard" && (
         <DashboardPage
           summary={dashboardQuery.data}
@@ -305,6 +339,12 @@ function DevReportWorkspace() {
           onToggleEnabled={async (id, enabled) => {
             await toggleMutation.mutateAsync({ id, enabled });
           }}
+          onUpdateAlias={async (id, alias) => {
+            await updateAliasMutation.mutateAsync({ id, alias });
+          }}
+          onOpenTerminal={(id) => tauriApi.openRepositoryInTerminal(id)}
+          onOpenEditor={(id) => tauriApi.openRepositoryInEditor(id)}
+          onRevealInFinder={(id) => tauriApi.revealRepositoryInFileManager(id)}
           onRemoveRepo={async (id) => {
             await removeMutation.mutateAsync(id);
           }}
@@ -314,6 +354,7 @@ function DevReportWorkspace() {
       {activeSection === "git-workspace" && (
         <GitWorkspacePage
           repositories={repositoriesQuery.data ?? []}
+          initialRepositoryId={selectedWorkspaceRepoId}
           onCloneRepo={async (url, targetDir) => {
             const repo = await tauriApi.cloneGitRepository(url, targetDir);
             await invalidateAllWorkspaceQueries();
@@ -340,6 +381,9 @@ function DevReportWorkspace() {
           onDeleteBranch={tauriApi.gitDeleteBranch}
           onSyncRemote={tauriApi.gitSyncRemote}
           onManageStash={tauriApi.gitManageStash}
+          onOpenTerminal={(id) => tauriApi.openRepositoryInTerminal(id)}
+          onOpenEditor={(id, filePath) => tauriApi.openRepositoryInEditor(id, filePath)}
+          onRevealInFinder={(id) => tauriApi.revealRepositoryInFileManager(id)}
         />
       )}
 
@@ -358,6 +402,13 @@ function DevReportWorkspace() {
           onRefreshUncommitted={() =>
             qc.invalidateQueries({ queryKey: ["uncommitted-activities"] })
           }
+          onOpenTerminal={(id) => tauriApi.openRepositoryInTerminal(id)}
+          onOpenEditor={(id) => tauriApi.openRepositoryInEditor(id)}
+          onRevealInFinder={(id) => tauriApi.revealRepositoryInFileManager(id)}
+          onOpenInWorkspace={(repoId) => {
+            setSelectedWorkspaceRepoId(repoId);
+            setActiveSection("git-workspace");
+          }}
         />
       )}
 
@@ -422,7 +473,11 @@ function DevReportWorkspace() {
           aiProviders={aiProvidersQuery.data ?? []}
           emailAccounts={emailAccountsQuery.data ?? []}
           onSave={async (next) => {
-            await saveSettingsMutation.mutateAsync({ ...next, theme });
+            setTheme(next.theme);
+            if (next.accentTheme) {
+              setAccentTheme(next.accentTheme);
+            }
+            await saveSettingsMutation.mutateAsync(next);
           }}
           onSaveAiProvider={(req) => saveAiProviderMutation.mutateAsync(req)}
           onDeleteAiProvider={(id) => deleteAiProviderMutation.mutateAsync(id)}

@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, FileCode2, GitCommitHorizontal, GitMerge, Search } from "lucide-react";
+import {
+  Check,
+  Code2,
+  Copy,
+  FileCode2,
+  GitBranchPlus,
+  GitCommitHorizontal,
+  GitMerge,
+  Search,
+  Terminal,
+} from "lucide-react";
+import { ContextMenu, type ContextMenuItem } from "@/components/ui/ContextMenu";
 import type { GitCommitDetails, GitGraphCommit } from "@/types/repository";
 
 interface CommitGraphViewProps {
@@ -16,6 +27,10 @@ interface CommitGraphViewProps {
     commitHash: string,
     filePath: string,
   ) => Promise<string>;
+  onOpenTerminal?: () => void;
+  onOpenEditor?: () => void;
+  onOpenFileInEditor?: (filePath: string) => void;
+  onCreateBranchFromCommit?: (shortHash: string) => void;
 }
 
 const LANE_COLORS = [
@@ -134,6 +149,10 @@ export function CommitGraphView({
   onSearch,
   onLoadCommitDetails,
   onLoadCommitFileDiff,
+  onOpenTerminal,
+  onOpenEditor,
+  onOpenFileInEditor,
+  onCreateBranchFromCommit,
 }: CommitGraphViewProps) {
   const [searchInput, setSearchInput] = useState("");
   const [selectedHash, setSelectedHash] = useState<string | null>(null);
@@ -143,6 +162,11 @@ export function CommitGraphView({
   const [fileDiff, setFileDiff] = useState<string>("");
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [copiedHash, setCopiedHash] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    commit: GitGraphCommit;
+  } | null>(null);
 
   const layout = useMemo(() => computeGraphLayout(commits), [commits]);
   const svgWidth = Math.max(48, LEFT_PAD * 2 + layout.maxLanes * LANE_WIDTH);
@@ -287,6 +311,10 @@ export function CommitGraphView({
                       key={c.commitHash}
                       type="button"
                       onClick={() => selectCommit(c.commitHash)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setContextMenu({ x: e.clientX, y: e.clientY, commit: c });
+                      }}
                       style={{
                         height: ROW_HEIGHT,
                         paddingLeft: svgWidth + 8,
@@ -505,6 +533,76 @@ export function CommitGraphView({
           )}
         </aside>
       </div>
+
+      <ContextMenu
+        open={Boolean(contextMenu)}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        title={contextMenu ? `${contextMenu.commit.shortHash} - ${contextMenu.commit.subject}` : undefined}
+        items={
+          contextMenu
+            ? ([
+                {
+                  id: "inspect-commit",
+                  label: "Inspect Commit & Diffs",
+                  icon: <GitCommitHorizontal className="h-3.5 w-3.5" />,
+                  onSelect: () => void selectCommit(contextMenu.commit.commitHash),
+                },
+                {
+                  id: "open-terminal",
+                  label: "Open Repo in Terminal",
+                  icon: <Terminal className="h-3.5 w-3.5" />,
+                  dividerBefore: true,
+                  disabled: !onOpenTerminal,
+                  onSelect: () => onOpenTerminal?.(),
+                },
+                {
+                  id: "open-editor",
+                  label: "Open Repo in Editor",
+                  icon: <Code2 className="h-3.5 w-3.5" />,
+                  disabled: !onOpenEditor,
+                  onSelect: () => onOpenEditor?.(),
+                },
+                ...(selectedFilePath && onOpenFileInEditor
+                  ? [
+                      {
+                        id: "open-file-editor",
+                        label: `Open ${selectedFilePath.split("/").pop()} in Editor`,
+                        icon: <FileCode2 className="h-3.5 w-3.5" />,
+                        onSelect: () => onOpenFileInEditor(selectedFilePath),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "copy-sha",
+                  label: "Copy Full Commit Hash",
+                  icon: <Copy className="h-3.5 w-3.5" />,
+                  hint: contextMenu.commit.shortHash,
+                  dividerBefore: true,
+                  onSelect: () => navigator.clipboard?.writeText(contextMenu.commit.commitHash),
+                },
+                {
+                  id: "copy-msg",
+                  label: "Copy Commit Message",
+                  icon: <Copy className="h-3.5 w-3.5" />,
+                  onSelect: () => navigator.clipboard?.writeText(contextMenu.commit.subject),
+                },
+                ...(onCreateBranchFromCommit
+                  ? [
+                      {
+                        id: "create-branch",
+                        label: "Create Branch Here...",
+                        icon: <GitBranchPlus className="h-3.5 w-3.5" />,
+                        dividerBefore: true,
+                        onSelect: () => onCreateBranchFromCommit(contextMenu.commit.shortHash),
+                      },
+                    ]
+                  : []),
+              ] as ContextMenuItem[])
+            : []
+        }
+        onClose={() => setContextMenu(null)}
+      />
     </div>
   );
 }

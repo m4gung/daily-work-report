@@ -22,6 +22,7 @@ import type { GitEnvironmentStatus } from "@/types/repository";
 interface AppShellProps {
   children: ReactNode;
   gitStatus?: GitEnvironmentStatus;
+  onThemeChange?: (theme: "light" | "dark") => void;
 }
 
 interface NavItem {
@@ -42,7 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "settings", label: "Settings", icon: Settings, group: "workspace" },
 ];
 
-export function AppShell({ children, gitStatus }: AppShellProps) {
+export function AppShell({ children, gitStatus, onThemeChange }: AppShellProps) {
   const {
     activeSection,
     setActiveSection,
@@ -261,11 +262,17 @@ export function AppShell({ children, gitStatus }: AppShellProps) {
 
           <button
             type="button"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            onClick={() => {
+              const next = theme === "dark" ? "light" : "dark";
+              setTheme(next);
+              onThemeChange?.(next);
+            }}
+            title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
             aria-label="Toggle color theme"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-md border bg-background hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            className="inline-flex h-10 items-center gap-2 rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            <span className="hidden sm:inline capitalize">{theme}</span>
           </button>
         </header>
 

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Mail, Plus, Trash2 } from "lucide-react";
 import type {
+  AccentTheme,
   AiProviderConfig,
   AppSettings,
+  EditorPreference,
   EmailAccount,
   SaveAiProviderRequest,
   SaveEmailAccountRequest,
+  TerminalPreference,
 } from "@/types/repository";
 
 interface SettingsPageProps {
@@ -42,6 +45,10 @@ export function SettingsPage({
     theme: "system",
     gitDateMode: "author",
     defaultReportLanguage: "id",
+    defaultEditor: "vscode",
+    customEditorCommand: "",
+    defaultTerminal: "system",
+    accentTheme: "terracotta",
   });
   const [saved, setSaved] = useState(false);
 
@@ -71,7 +78,13 @@ export function SettingsPage({
 
   useEffect(() => {
     if (settings) {
-      setForm(settings);
+      setForm({
+        ...settings,
+        defaultEditor: settings.defaultEditor ?? "vscode",
+        customEditorCommand: settings.customEditorCommand ?? "",
+        defaultTerminal: settings.defaultTerminal ?? "system",
+        accentTheme: settings.accentTheme ?? "terracotta",
+      });
     }
   }, [settings]);
 
@@ -165,6 +178,121 @@ export function SettingsPage({
               <option value="en">English</option>
             </select>
           </div>
+        </div>
+
+        <div className="border-t pt-4">
+          <h3 className="mb-3 text-sm font-semibold">Appearance &amp; Theme</h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Theme Mode
+              </label>
+              <select
+                aria-label="Theme Mode"
+                value={form.theme}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    theme: e.target.value as AppSettings["theme"],
+                  })
+                }
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="system">System (Auto)</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Accent Palette
+              </label>
+              <select
+                aria-label="Accent Palette"
+                value={form.accentTheme ?? "terracotta"}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    accentTheme: e.target.value as AccentTheme,
+                  })
+                }
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="terracotta">Terracotta (Default)</option>
+                <option value="cobalt">Cobalt Blue</option>
+                <option value="forest">Forest Green</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t pt-4">
+          <h3 className="mb-3 text-sm font-semibold">Developer Tools (Open Repository)</h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Default Text Editor
+              </label>
+              <select
+                aria-label="Default Text Editor"
+                value={form.defaultEditor ?? "vscode"}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    defaultEditor: e.target.value as EditorPreference,
+                  })
+                }
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="vscode">VSCode (code)</option>
+                <option value="cursor">Cursor (cursor)</option>
+                <option value="zed">Zed (zed)</option>
+                <option value="sublime">Sublime Text (subl)</option>
+                <option value="windsurf">Windsurf (windsurf)</option>
+                <option value="custom">Custom Command</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Default Terminal
+              </label>
+              <select
+                aria-label="Default Terminal"
+                value={form.defaultTerminal ?? "system"}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    defaultTerminal: e.target.value as TerminalPreference,
+                  })
+                }
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="system">System Terminal</option>
+                <option value="iterm2">iTerm2</option>
+                <option value="warp">Warp</option>
+                <option value="ghostty">Ghostty</option>
+              </select>
+            </div>
+          </div>
+
+          {form.defaultEditor === "custom" && (
+            <div className="mt-3 space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Custom Editor Command
+              </label>
+              <input
+                type="text"
+                value={form.customEditorCommand ?? ""}
+                onChange={(e) =>
+                  setForm({ ...form, customEditorCommand: e.target.value })
+                }
+                placeholder="e.g. nvim or /usr/local/bin/idea"
+                className="h-10 w-full rounded-md border bg-background px-3 font-mono text-sm"
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-3 pt-1">
@@ -507,7 +635,7 @@ export function SettingsPage({
                 onChange={(e) =>
                   setEmailForm({ ...emailForm, displayName: e.target.value })
                 }
-                placeholder="Agung Maulana"
+                placeholder="Agung"
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>

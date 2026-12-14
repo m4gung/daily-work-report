@@ -13,6 +13,7 @@ pub struct GitEnvironmentStatus {
 pub struct Repository {
     pub id: String,
     pub name: String,
+    pub alias: Option<String>,
     pub path: String,
     pub current_branch: Option<String>,
     pub is_detached_head: bool,
@@ -83,6 +84,10 @@ pub struct AppSettings {
     pub theme: String,
     pub git_date_mode: String,
     pub default_report_language: String,
+    pub default_editor: String,
+    pub custom_editor_command: String,
+    pub default_terminal: String,
+    pub accent_theme: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

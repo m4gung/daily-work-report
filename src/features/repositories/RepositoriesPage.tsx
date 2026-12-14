@@ -1,12 +1,21 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  Check,
+  Code2,
+  Copy,
+  FolderOpen,
   FolderPlus,
   FolderSearch,
   GitBranch,
+  Pencil,
   RefreshCw,
+  Terminal,
   Trash2,
+  X,
 } from "lucide-react";
+import { ContextMenu, type ContextMenuItem } from "@/components/ui/ContextMenu";
+import { getRepoDisplayName } from "@/components/ui/RepositoryCombobox";
 import type { DiscoverySummary, Repository } from "@/types/repository";
 import { useAppStore } from "@/stores/useAppStore";
 
@@ -17,6 +26,10 @@ interface RepositoriesPageProps {
   onDiscoverRepos: (rootPath: string) => Promise<DiscoverySummary>;
   onRefreshRepo: (id: string) => Promise<void>;
   onToggleEnabled: (id: string, enabled: boolean) => Promise<void>;
+  onUpdateAlias?: (id: string, alias: string | null) => Promise<void>;
+  onOpenTerminal?: (id: string) => Promise<void>;
+  onOpenEditor?: (id: string) => Promise<void>;
+  onRevealInFinder?: (id: string) => Promise<void>;
   onRemoveRepo: (id: string) => Promise<void>;
 }
 
@@ -29,6 +42,10 @@ export function RepositoriesPage({
   onDiscoverRepos,
   onRefreshRepo,
   onToggleEnabled,
+  onUpdateAlias,
+  onOpenTerminal,
+  onOpenEditor,
+  onRevealInFinder,
   onRemoveRepo,
 }: RepositoriesPageProps) {
   const searchQuery = useAppStore((s) => s.searchQuery);
@@ -39,6 +56,13 @@ export function RepositoriesPage({
     null,
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingAliasId, setEditingAliasId] = useState<string | null>(null);
+  const [aliasDraft, setAliasDraft] = useState("");
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    repo: Repository;
+  } | null>(null);
 
   const filteredRepos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -49,11 +73,93 @@ export function RepositoriesPage({
       if (!q) return true;
       return (
         repo.name.toLowerCase().includes(q) ||
+        (repo.alias?.toLowerCase().includes(q) ?? false) ||
         repo.path.toLowerCase().includes(q) ||
         (repo.currentBranch?.toLowerCase().includes(q) ?? false)
       );
     });
   }, [repositories, filter, searchQuery]);
+
+  const handleSaveAlias = async (repoId: string) => {
+    if (!onUpdateAlias) return;
+    try {
+      await onUpdateAlias(repoId, aliasDraft.trim() || null);
+      setEditingAliasId(null);
+      setFeedback({ type: "ok", text: "Repository alias updated." });
+    } catch (err) {
+      setFeedback({ type: "err", text: getErrorMessage(err) });
+    }
+  };
+
+  const runRepoAction = async (fn: () => Promise<void>) => {
+    setFeedback(null);
+    try {
+      await fn();
+    } catch (err) {
+      setFeedback({ type: "err", text: getErrorMessage(err) });
+    }
+  };
+
+  const contextItems: ContextMenuItem[] = contextMenu
+    ? [
+        {
+          id: "open-terminal",
+          label: "Open in Terminal",
+          icon: <Terminal className="h-3.5 w-3.5" />,
+          disabled: !onOpenTerminal,
+          onSelect: () => onOpenTerminal && runRepoAction(() => onOpenTerminal(contextMenu.repo.id)),
+        },
+        {
+          id: "open-editor",
+          label: "Open in Editor",
+          icon: <Code2 className="h-3.5 w-3.5" />,
+          disabled: !onOpenEditor,
+          onSelect: () => onOpenEditor && runRepoAction(() => onOpenEditor(contextMenu.repo.id)),
+        },
+        {
+          id: "reveal",
+          label: "Reveal in Finder",
+          icon: <FolderOpen className="h-3.5 w-3.5" />,
+          disabled: !onRevealInFinder,
+          onSelect: () =>
+            onRevealInFinder && runRepoAction(() => onRevealInFinder(contextMenu.repo.id)),
+        },
+        {
+          id: "edit-alias",
+          label: "Edit Alias",
+          icon: <Pencil className="h-3.5 w-3.5" />,
+          dividerBefore: true,
+          disabled: !onUpdateAlias,
+          onSelect: () => {
+            setEditingAliasId(contextMenu.repo.id);
+            setAliasDraft(contextMenu.repo.alias ?? "");
+          },
+        },
+        {
+          id: "copy-path",
+          label: "Copy Path",
+          icon: <Copy className="h-3.5 w-3.5" />,
+          onSelect: () => {
+            navigator.clipboard?.writeText(contextMenu.repo.path);
+            setFeedback({ type: "ok", text: "Copied repository path." });
+          },
+        },
+        {
+          id: "refresh",
+          label: "Refresh Status",
+          icon: <RefreshCw className="h-3.5 w-3.5" />,
+          dividerBefore: true,
+          onSelect: () => runRepoAction(() => onRefreshRepo(contextMenu.repo.id)),
+        },
+        {
+          id: "remove",
+          label: "Remove Repository",
+          icon: <Trash2 className="h-3.5 w-3.5" />,
+          danger: true,
+          onSelect: () => setConfirmDeleteId(contextMenu.repo.id),
+        },
+      ]
+    : [];
 
   const handlePickSingleRepo = async () => {
     setFeedback(null);
@@ -208,14 +314,79 @@ export function RepositoriesPage({
         </div>
       ) : (
         <div className="divide-y rounded-md border bg-card">
-          {filteredRepos.map((repo) => (
+          {filteredRepos.map((repo) => {
+            const displayName = getRepoDisplayName(repo);
+            const hasAlias = Boolean(repo.alias?.trim());
+            const isEditingAlias = editingAliasId === repo.id;
+
+            return (
             <div
               key={repo.id}
-              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContextMenu({ x: e.clientX, y: e.clientY, repo });
+              }}
+              className="flex flex-col gap-3 p-4 transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="font-semibold">{repo.name}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isEditingAlias ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleSaveAlias(repo.id);
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={aliasDraft}
+                        onChange={(e) => setAliasDraft(e.target.value)}
+                        placeholder={repo.name}
+                        aria-label={`Alias for ${repo.name}`}
+                        autoFocus
+                        className="h-8 rounded-md border bg-background px-2.5 text-sm font-medium outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="Save alias"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Cancel alias edit"
+                        onClick={() => setEditingAliasId(null)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-accent"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <span className="font-semibold">{displayName}</span>
+                      {hasAlias && (
+                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
+                          {repo.name}
+                        </span>
+                      )}
+                      {onUpdateAlias && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAliasId(repo.id);
+                            setAliasDraft(repo.alias ?? "");
+                          }}
+                          title="Edit repository alias"
+                          aria-label={`Edit alias for ${repo.name}`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
+                    </>
+                  )}
                   <span
                     className={`text-xs font-medium ${
                       repo.healthStatus === "healthy"
@@ -254,7 +425,7 @@ export function RepositoriesPage({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <label className="flex min-h-[44px] items-center gap-2 px-2 text-xs text-muted-foreground cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -265,11 +436,35 @@ export function RepositoriesPage({
                   Enabled
                 </label>
 
+                {onOpenTerminal && (
+                  <button
+                    type="button"
+                    onClick={() => runRepoAction(() => onOpenTerminal(repo.id))}
+                    title="Open in Terminal"
+                    aria-label={`Open ${displayName} in Terminal`}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-md border hover:bg-accent"
+                  >
+                    <Terminal className="h-4 w-4" />
+                  </button>
+                )}
+
+                {onOpenEditor && (
+                  <button
+                    type="button"
+                    onClick={() => runRepoAction(() => onOpenEditor(repo.id))}
+                    title="Open in Editor"
+                    aria-label={`Open ${displayName} in Editor`}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-md border hover:bg-accent"
+                  >
+                    <Code2 className="h-4 w-4" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => onRefreshRepo(repo.id)}
                   aria-label={`Refresh ${repo.name}`}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border hover:bg-accent"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-md border hover:bg-accent"
                 >
                   <RefreshCw className="h-4 w-4" />
                 </button>
@@ -282,14 +477,14 @@ export function RepositoriesPage({
                         await onRemoveRepo(repo.id);
                         setConfirmDeleteId(null);
                       }}
-                      className="min-h-[40px] rounded-md bg-destructive px-3 text-xs font-medium text-destructive-foreground"
+                      className="min-h-[36px] rounded-md bg-destructive px-3 text-xs font-medium text-destructive-foreground"
                     >
                       Confirm
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(null)}
-                      className="min-h-[40px] rounded-md border px-3 text-xs"
+                      className="min-h-[36px] rounded-md border px-3 text-xs"
                     >
                       Cancel
                     </button>
@@ -299,16 +494,26 @@ export function RepositoriesPage({
                     type="button"
                     onClick={() => setConfirmDeleteId(repo.id)}
                     aria-label={`Remove ${repo.name}`}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      <ContextMenu
+        open={Boolean(contextMenu)}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        title={contextMenu ? getRepoDisplayName(contextMenu.repo) : undefined}
+        items={contextItems}
+        onClose={() => setContextMenu(null)}
+      />
     </div>
   );
 }

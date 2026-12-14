@@ -7,6 +7,7 @@ export interface GitEnvironmentStatus {
 export interface Repository {
   id: string;
   name: string;
+  alias?: string | null;
   path: string;
   currentBranch: string | null;
   isDetachedHead: boolean;
@@ -81,11 +82,27 @@ export interface DashboardSummary {
   recentCommits: CommitRecord[];
 }
 
+export type EditorPreference =
+  | "vscode"
+  | "cursor"
+  | "zed"
+  | "sublime"
+  | "windsurf"
+  | "custom";
+
+export type TerminalPreference = "system" | "iterm2" | "warp" | "ghostty";
+
+export type AccentTheme = "terracotta" | "cobalt" | "forest";
+
 export interface AppSettings {
   timezone: string;
   theme: "light" | "dark" | "system";
   gitDateMode: "author" | "committer";
   defaultReportLanguage: "id" | "en";
+  defaultEditor?: EditorPreference;
+  customEditorCommand?: string;
+  defaultTerminal?: TerminalPreference;
+  accentTheme?: AccentTheme;
 }
 
 export interface CommitQueryFilter {

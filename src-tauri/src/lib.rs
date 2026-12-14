@@ -22,10 +22,12 @@ use commands::{
     git_delete_branch, git_discard_file, git_manage_stash, git_stage_files, git_sync_remote,
     git_unstage_files, list_ai_providers, list_commit_authors, list_email_accounts,
     list_email_delivery_logs, list_report_templates, list_reports, list_repositories,
-    list_web_automation_runs, list_web_profiles, open_web_profile_browser, query_commits,
+    list_web_automation_runs, list_web_profiles, open_repository_in_editor,
+    open_repository_in_terminal, open_web_profile_browser, query_commits,
     refresh_all_repositories, refresh_repository, register_repository, remove_repository,
-    run_web_automation, save_ai_provider, save_email_account, save_report, save_web_profile,
-    scan_commits, send_report_email, toggle_repository_enabled, update_app_settings, AppState,
+    reveal_repository_in_file_manager, run_web_automation, save_ai_provider, save_email_account,
+    save_report, save_web_profile, scan_commits, send_report_email, toggle_repository_enabled,
+    update_app_settings, update_repository_alias, AppState,
 };
 use database::Database;
 
@@ -103,6 +105,10 @@ pub fn run() {
             get_git_commit_graph,
             get_git_commit_details,
             get_git_commit_file_diff,
+            update_repository_alias,
+            open_repository_in_terminal,
+            open_repository_in_editor,
+            reveal_repository_in_file_manager,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevReport");

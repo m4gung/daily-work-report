@@ -422,7 +422,7 @@ export function WebAutomationPage({
                 type="text"
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
-                placeholder="agung@bbw.co.id"
+                placeholder="agung@example.com"
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>

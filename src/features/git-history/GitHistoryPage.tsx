@@ -1,5 +1,17 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, GitCommitHorizontal, RefreshCw } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Copy,
+  FolderOpen,
+  GitBranch,
+  GitCommitHorizontal,
+  RefreshCw,
+  Terminal,
+} from "lucide-react";
+import { ContextMenu, type ContextMenuItem } from "@/components/ui/ContextMenu";
+import { getRepoDisplayName } from "@/components/ui/RepositoryCombobox";
 import type {
   CommitQueryFilter,
   CommitRecord,
@@ -34,6 +46,10 @@ interface GitHistoryPageProps {
     untilIso?: string;
   }) => Promise<ScanCommitsResult>;
   onRefreshUncommitted: () => void;
+  onOpenTerminal?: (repositoryId: string) => Promise<void>;
+  onOpenEditor?: (repositoryId: string) => Promise<void>;
+  onRevealInFinder?: (repositoryId: string) => Promise<void>;
+  onOpenInWorkspace?: (repositoryId: string) => void;
 }
 
 function formatDateInput(d: Date): string {
@@ -106,6 +122,10 @@ export function GitHistoryPage({
   onFilterChange,
   onScanHistory,
   onRefreshUncommitted,
+  onOpenTerminal,
+  onOpenEditor,
+  onRevealInFinder,
+  onOpenInWorkspace,
 }: GitHistoryPageProps) {
   const searchQuery = useAppStore((s) => s.searchQuery);
   const initialRange = useMemo(() => resolvePresetRange("last7"), []);
@@ -118,6 +138,19 @@ export function GitHistoryPage({
   const [dateMode, setDateMode] = useState<"author" | "committer">(defaultDateMode);
   const [includeMerges, setIncludeMerges] = useState<boolean>(true);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    commit: CommitRecord;
+  } | null>(null);
+
+  const repoDisplayById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of repositories) {
+      map.set(r.id, getRepoDisplayName(r));
+    }
+    return map;
+  }, [repositories]);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
 
   const offset = timezoneOffsetFor(timezone);
@@ -374,7 +407,14 @@ export function GitHistoryPage({
                 const expanded = Boolean(expandedIds[commit.id]);
                 const subject = commit.message.split("\n")[0];
                 return (
-                  <div key={commit.id} className="p-4 space-y-2">
+                  <div
+                    key={commit.id}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setContextMenu({ x: e.clientX, y: e.clientY, commit });
+                    }}
+                    className="p-4 space-y-2 transition-colors hover:bg-muted/25"
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <button
                         type="button"
@@ -402,7 +442,7 @@ export function GitHistoryPage({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             <span className="font-medium text-foreground/80">
-                              {commit.repositoryName}
+                              {repoDisplayById.get(commit.repositoryId) ?? commit.repositoryName}
                             </span>
                             {commit.branchName && (
                               <span className="font-mono">{commit.branchName}</span>
@@ -520,6 +560,66 @@ export function GitHistoryPage({
           </div>
         </aside>
       </div>
+
+      <ContextMenu
+        open={Boolean(contextMenu)}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        title={
+          contextMenu
+            ? `${contextMenu.commit.shortHash} - ${repoDisplayById.get(contextMenu.commit.repositoryId) ?? contextMenu.commit.repositoryName}`
+            : undefined
+        }
+        items={
+          contextMenu
+            ? ([
+                {
+                  id: "open-terminal",
+                  label: "Open Repo in Terminal",
+                  icon: <Terminal className="h-3.5 w-3.5" />,
+                  disabled: !onOpenTerminal,
+                  onSelect: () => void onOpenTerminal?.(contextMenu.commit.repositoryId),
+                },
+                {
+                  id: "open-editor",
+                  label: "Open Repo in Editor",
+                  icon: <Code2 className="h-3.5 w-3.5" />,
+                  disabled: !onOpenEditor,
+                  onSelect: () => void onOpenEditor?.(contextMenu.commit.repositoryId),
+                },
+                {
+                  id: "open-workspace",
+                  label: "Open Repo in Git Workspace",
+                  icon: <GitBranch className="h-3.5 w-3.5" />,
+                  disabled: !onOpenInWorkspace,
+                  onSelect: () => onOpenInWorkspace?.(contextMenu.commit.repositoryId),
+                },
+                {
+                  id: "reveal",
+                  label: "Reveal in Finder",
+                  icon: <FolderOpen className="h-3.5 w-3.5" />,
+                  disabled: !onRevealInFinder,
+                  onSelect: () => void onRevealInFinder?.(contextMenu.commit.repositoryId),
+                },
+                {
+                  id: "copy-hash",
+                  label: "Copy Full Commit Hash",
+                  icon: <Copy className="h-3.5 w-3.5" />,
+                  hint: contextMenu.commit.shortHash,
+                  dividerBefore: true,
+                  onSelect: () => navigator.clipboard?.writeText(contextMenu.commit.commitHash),
+                },
+                {
+                  id: "copy-message",
+                  label: "Copy Commit Message",
+                  icon: <Copy className="h-3.5 w-3.5" />,
+                  onSelect: () => navigator.clipboard?.writeText(contextMenu.commit.message),
+                },
+              ] as ContextMenuItem[])
+            : []
+        }
+        onClose={() => setContextMenu(null)}
+      />
     </div>
   );
 }

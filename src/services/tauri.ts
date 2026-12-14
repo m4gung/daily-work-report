@@ -54,6 +54,21 @@ export const tauriApi = {
   toggleRepositoryEnabled: (id: string, enabled: boolean) =>
     invoke<Repository>("toggle_repository_enabled", { id, enabled }),
 
+  updateRepositoryAlias: (id: string, alias: string | null) =>
+    invoke<Repository>("update_repository_alias", { id, alias }),
+
+  openRepositoryInTerminal: (repositoryId: string) =>
+    invoke<void>("open_repository_in_terminal", { repositoryId }),
+
+  openRepositoryInEditor: (repositoryId: string, relativeFilePath?: string) =>
+    invoke<void>("open_repository_in_editor", {
+      repositoryId,
+      relativeFilePath: relativeFilePath ?? null,
+    }),
+
+  revealRepositoryInFileManager: (repositoryId: string) =>
+    invoke<void>("reveal_repository_in_file_manager", { repositoryId }),
+
   removeRepository: (id: string) => invoke<void>("remove_repository", { id }),
 
   getDashboardSummary: () =>
